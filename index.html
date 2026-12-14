@@ -321,7 +321,10 @@ function ingest(payload) {
   DB.ggc = expand(payload.ggCampaign);
   DB.tt = expand(payload.tiktok);
   DB.imgByTitle = {};
-  DB.ggp.forEach(r => { if (r.img && !DB.imgByTitle[r.title]) DB.imgByTitle[r.title] = r.img; });
+  const imgs = payload.images || {};
+  const nt = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  DB.ggp.forEach(r => { const k = nt(r.title); if (r.img && !imgs[k]) imgs[k] = r.img; });
+  DB.img = t => imgs[nt(t)] || '';
   DB.ps = expand(payload.productSales).map(r => { r.sales = r.salesEur * (DB.fx[r.date] || 1.1); return r; });
   // ngày neo = ngày gần nhất có doanh thu Shopify
   const withRev = DB.store.filter(r => r.rev > 0);
@@ -336,10 +339,14 @@ async function loadData(force) {
   }
   if (!c.url) { if (!DB.raw) { setSync('err', 'Chưa cài Web app URL'); render(); } return; }
   setSync('load', 'Đang tải dữ liệu…');
+  const t0 = Date.now(), ctl = new AbortController();
+  const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); setSync('load', 'Đang tải dữ liệu… ' + s + 's' + (s > 15 ? ' (lần đầu có thể mất 1 phút)' : '')); }, 1000);
+  const killer = setTimeout(() => ctl.abort(), 180000);
   try {
     const u = c.url + (c.url.includes('?') ? '&' : '?') + 'action=data' + (c.key ? '&key=' + encodeURIComponent(c.key) : '');
-    const res = await fetch(u, { redirect: 'follow' });
-    const j = await res.json();
+    const res = await fetch(u, { redirect: 'follow', signal: ctl.signal });
+    const txt = await res.text();
+    let j; try { j = JSON.parse(txt); } catch (e) { throw new Error(/<html/i.test(txt) ? 'Web app trả về trang đăng nhập Google: kiểm tra Deploy "Who has access = Anyone"' : 'Dữ liệu trả về không hợp lệ'); }
     if (!j.ok) throw new Error(j.error || 'Lỗi API');
     ingest(j);
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(j)); } catch (e) { try { localStorage.removeItem(CACHE_KEY); } catch (_) {} }
@@ -347,9 +354,10 @@ async function loadData(force) {
     render();
   } catch (e) {
     console.error(e);
-    setSync('err', 'Lỗi tải: ' + e.message);
+    if (e && e.name === 'AbortError') e = new Error('quá 3 phút không phản hồi');
+    setSync('err', location.protocol === 'file:' || location.protocol.startsWith('http') && !/claudeusercontent/.test(location.host) ? 'Lỗi tải: ' + e.message : 'Bản xem trước chặn kết nối. Hãy tải file về và mở bằng trình duyệt');
     if (!DB.raw) render();
-  }
+  } finally { clearInterval(tick); clearTimeout(killer); }
 }
 function timeAgo(isoStr) {
   if (!isoStr) return '';
@@ -546,7 +554,7 @@ const SUB_NOTES = {
 function go(view, sub) {
   const n = NAV.find(x => x.id === view) || NAV[0];
   STATE.view = n.id; STATE.sub = sub && n.subs.some(s => s[0] === sub) ? sub : n.subs[0][0];
-  history.replaceState(null, '', '#' + STATE.view + '/' + STATE.sub);
+  try { history.replaceState(null, '', '#' + STATE.view + '/' + STATE.sub); } catch (e) {}
   render();
   $('#content').focus({ preventScroll: true });
   window.scrollTo({ top: 0 });
@@ -753,9 +761,9 @@ PAGES.gg = c => {
   const cols = [{ k: 'cost', label: 'Cost', fmt: usd }, { k: 'value', label: 'Conv. value', fmt: usd }, { k: 'roas', label: 'ROAS', fmt: x2, cls: roasCls }, { k: 'conv', label: 'Conv.', fmt: v => (+v).toFixed(1) }, { k: 'cpa', label: 'CPA', fmt: usd2 }, { k: 'clicks', label: 'Clicks', fmt: num }, { k: 'cpc', label: 'CPC', fmt: usd2 }];
   table($('#tb-acc'), groupBy(DB.ggc.filter(r => inR(r.date, p.from, p.to)), r => r.account, K).map(m), [{ k: 'key', label: 'Account', l: 1 }, ...cols.slice(0, 4)], { sort: 'cost' });
   table($('#tb-camp'), groupBy(cur, r => r.campaign, K).map(o => { m(o); o.type = (cur.find(r => r.campaign === o.key) || {}).type; return o; }), [{ k: 'key', label: 'Campaign', l: 1, cls: 'name' }, { k: 'type', label: 'Loại', l: 1 }, ...cols], { sort: 'cost', foot: Object.assign({ key: 'Tổng', type: '' }, t) });
-  let pr = groupBy(DB.ggp.filter(r => inR(r.date, p.from, p.to) && fa(r) && (!F.ggQ || r.title.toLowerCase().includes(F.ggQ.toLowerCase()))), r => r.title, ['cost', 'value', 'conv', 'clicks', 'impr']).map(o => { m(o); o.img = DB.imgByTitle[o.key]; return o; });
+  let pr = groupBy(DB.ggp.filter(r => inR(r.date, p.from, p.to) && fa(r) && (!F.ggQ || r.title.toLowerCase().includes(F.ggQ.toLowerCase()))), r => r.title, ['cost', 'value', 'conv', 'clicks', 'impr']).map(o => { m(o); o.img = DB.img(o.key); return o; });
   if (pmode === 'star') pr = pr.filter(o => o.roas >= 3 && o.cost >= 20); if (pmode === 'waste') pr = pr.filter(o => o.cost >= 20 && o.roas < 1);
-  table($('#tb-prod'), pr, [{ k: 'key', label: 'Sản phẩm', l: 1, cls: 'name', html: o => `${o.img ? `<img class="thumb" loading="lazy" src="${esc(o.img)}" alt="">` : ''}<span title="${esc(o.key)}">${esc(o.key)}</span>` }, ...cols], { sort: 'cost' });
+  table($('#tb-prod'), pr, [{ k: 'key', label: 'Sản phẩm', l: 1, cls: 'name', html: o => `${o.img ? `<img class="thumb" loading="lazy" src="${esc(o.img)}" alt="" onerror="this.style.visibility='hidden'">` : '<span class="thumb" style="display:inline-block"></span>'}<span title="${esc(o.key)}">${esc(o.key)}</span>` }, ...cols], { sort: 'cost' });
 };
 
 /* ───────── TIKTOK ───────── */
@@ -777,7 +785,7 @@ PAGES.sales = c => {
   const skip = /^(Tip|Transportversicherung)$/i;
   const cur = DB.ps.filter(r => inR(r.date, p.from, p.to) && !skip.test(r.title) && (!F.psQ || r.title.toLowerCase().includes(F.psQ.toLowerCase())));
   const t = sumBy(cur, ['qty', 'sales']);
-  const g = groupBy(cur, r => r.title, ['qty', 'sales']).map(o => { const any = cur.find(r => r.title === o.key); return { ...o, niche: any.niche, event: any.event, img: DB.imgByTitle[o.key], share: div(o.sales, t.sales) }; });
+  const g = groupBy(cur, r => r.title, ['qty', 'sales']).map(o => { const any = cur.find(r => r.title === o.key); return { ...o, niche: any.niche, event: any.event, img: DB.img(o.key), share: div(o.sales, t.sales) }; });
   const stale = last && last < p.to;
   c.innerHTML = head('Doanh số sản phẩm', `${fmtDate(p.from)} – ${fmtDate(p.to)} · Shopify`, stale ? `<span class="badge warn">Product Sales mới có đến ${fmtDate(last)}</span>` : '') +
     `<div class="filters"><div class="field"><label for="p-q">Tìm</label><input id="p-q" type="search" value="${esc(F.psQ || '')}" placeholder="tên sản phẩm"></div></div>
@@ -786,7 +794,7 @@ PAGES.sales = c => {
     <div class="card mt"><div class="card-head"><div><h3>Tất cả sản phẩm</h3></div></div><div id="tb-ps"></div></div>`;
   $('#p-q').onchange = e => { F.psQ = e.target.value.trim(); render(); };
   hbars($('#hb-ps'), [...g].sort((a, b) => b.sales - a.sales).slice(0, 12).map(o => ({ name: o.key, value: o.sales, label: usd(o.sales) + ' · ' + num(o.qty) + ' sp' })));
-  table($('#tb-ps'), g, [{ k: 'key', label: 'Sản phẩm', l: 1, cls: 'name', html: o => `${o.img ? `<img class="thumb" loading="lazy" src="${esc(o.img)}" alt="">` : ''}<span title="${esc(o.key)}">${esc(o.key)}</span>` }, { k: 'niche', label: 'Niche', l: 1 }, { k: 'event', label: 'Event', l: 1 }, { k: 'qty', label: 'SL', fmt: num }, { k: 'sales', label: 'Doanh số', fmt: usd }, { k: 'share', label: '% tổng', fmt: v => pct(v) }], { sort: 'sales' });
+  table($('#tb-ps'), g, [{ k: 'key', label: 'Sản phẩm', l: 1, cls: 'name', html: o => `${o.img ? `<img class="thumb" loading="lazy" src="${esc(o.img)}" alt="" onerror="this.style.visibility='hidden'">` : '<span class="thumb" style="display:inline-block"></span>'}<span title="${esc(o.key)}">${esc(o.key)}</span>` }, { k: 'niche', label: 'Niche', l: 1 }, { k: 'event', label: 'Event', l: 1 }, { k: 'qty', label: 'SL', fmt: num }, { k: 'sales', label: 'Doanh số', fmt: usd }, { k: 'share', label: '% tổng', fmt: v => pct(v) }], { sort: 'sales' });
 };
 
 const psLast = () => DB.ps.reduce((a, r) => r.date > a ? r.date : a, '');
