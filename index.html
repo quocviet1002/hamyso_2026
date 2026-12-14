@@ -239,7 +239,7 @@ const CAL_SRC="\u003c!DOCTYPE html>\n\u003chtml lang=\"vi\" class=\"light\">\n\u
 const CFG_KEY = 'hamyso_v2_cfg', THEME_KEY = 'hamyso_v2_theme', CACHE_KEY = 'hamyso_v2_cache';
 const TARGET_USD = 1000000;
 const VAR_FEE = 0.02, PAY_FEE = 0.05;   // khớp công thức tab Dashboard
-const DEFAULT_API_URL = '';             // dán URL /exec vào đây nếu muốn cố định cho mọi máy
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbx-rQgciRSxoa09gY0zKIGJMKQ6v4zuXYxQw0ADqBvhYYAdN3HNa3hF_TVDVyLPtP-aLw/exec';             // dán URL /exec vào đây nếu muốn cố định cho mọi máy
 function cfg() { try { return Object.assign({ url: DEFAULT_API_URL, key: '' }, JSON.parse(localStorage.getItem(CFG_KEY) || '{}')); } catch (e) { return { url: DEFAULT_API_URL, key: '' }; } }
 function saveCfg(c) { try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) {} }
 
