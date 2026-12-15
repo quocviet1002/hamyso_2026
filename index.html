@@ -707,7 +707,7 @@ PAGES.channels = c => {
 /* ───────── FACEBOOK ───────── */
 PAGES.fb = c => {
   const p = period(), F = STATE.filters;
-  const flt = r => (!F.fbAcc || r.account === F.fbAcc) && (!F.fbEv || r.event === F.fbEv) && (!F.fbNi || r.niche === F.fbNi) && (!F.fbCt || r.country === F.fbCt) && (!F.fbQ || (r.campaign + ' ' + r.ad).toLowerCase().includes(F.fbQ.toLowerCase()));
+  const flt = r => (!F.fbAcc || r.account === F.fbAcc) && (!F.fbEv || r.event === F.fbEv) && (!F.fbNi || r.niche === F.fbNi) && (!F.fbAu || r.audience === F.fbAu) && (!F.fbCt || r.country === F.fbCt) && (!F.fbQ || (r.campaign + ' ' + r.ad).toLowerCase().includes(F.fbQ.toLowerCase()));
   const cur = DB.fb.filter(r => inR(r.date, p.from, p.to) && flt(r)), prev = DB.fb.filter(r => inR(r.date, p.pFrom, p.pTo) && flt(r));
   const K = ['spend', 'rev', 'purchases', 'impr', 'clicks', 'atc', 'checkout'];
   const t = sumBy(cur, K), pv = sumBy(prev, K);
@@ -716,14 +716,14 @@ PAGES.fb = c => {
   const range = DB.fb.filter(r => inR(r.date, p.from, p.to));
   const lvl = F.fbLvl || 'campaign';
   c.innerHTML = head('Facebook Ads', `${fmtDate(p.from)} – ${fmtDate(p.to)} · ${cur.length.toLocaleString()} dòng ad × ngày`) +
-    `<div class="filters">${selectField('f-acc', 'Account', uniq(range, 'account'), F.fbAcc)}${selectField('f-ev', 'Event', uniq(range, 'event'), F.fbEv)}${selectField('f-ni', 'Niche', uniq(range, 'niche'), F.fbNi)}${selectField('f-ct', 'Country', uniq(range, 'country'), F.fbCt)}<div class="field"><label for="f-q">Tìm</label><input id="f-q" type="search" placeholder="campaign / ad" value="${esc(F.fbQ || '')}"></div></div>
+    `<div class="filters">${selectField('f-acc', 'Account', uniq(range, 'account'), F.fbAcc)}${selectField('f-ev', 'Event', uniq(range, 'event'), F.fbEv)}${selectField('f-ni', 'Niche', uniq(range, 'niche'), F.fbNi)}${selectField('f-au', 'Audience', uniq(range, 'audience'), F.fbAu)}${selectField('f-ct', 'Country', uniq(range, 'country'), F.fbCt)}<div class="field"><label for="f-q">Tìm</label><input id="f-q" type="search" placeholder="campaign / ad" value="${esc(F.fbQ || '')}"></div></div>
     <div class="grid g-kpi">${kpi('Spend', 'ads', usd(t.spend), deltaBadge(t.spend, pv.spend, true))}${kpi('Doanh thu (Meta)', 'cart', usd(t.rev), deltaBadge(t.rev, pv.rev))}${kpi('ROAS', 'fire', x2(t.roas), deltaBadge(t.roas, pv.roas))}${kpi('Purchases', 'receipt', num(t.purchases), deltaBadge(t.purchases, pv.purchases) + ' CPP ' + usd2(t.cpp))}${kpi('CPM', 'layers', usd2(t.cpm), deltaBadge(t.cpm, pv.cpm, true))}${kpi('CTR link', 'target', pct(t.ctr, 2), deltaBadge(t.ctr, pv.ctr) + ' CPC ' + usd2(t.cpc))}</div>
     <div class="grid g-2 mt"><div class="card"><div class="card-head"><div><h3>Spend và doanh thu theo ngày</h3></div></div><div class="well"><div id="ch-fb"></div></div></div>
       <div class="card"><div class="card-head"><div><h3>Spend theo Niche</h3><p class="sub">Kèm ROAS</p></div></div><div id="hb-fb"></div></div></div>
-    <div class="card mt"><div class="card-head"><div><h3>Chi tiết</h3><p class="sub">Bấm tiêu đề cột để sắp xếp</p></div>${seg('fblvl', [['campaign', 'Campaign'], ['adset', 'Ad set'], ['ad', 'Ad'], ['country', 'Country'], ['account', 'Account']], lvl)}</div><div id="tb-fb"></div></div>
+    <div class="card mt"><div class="card-head"><div><h3>Chi tiết</h3><p class="sub">Bấm tiêu đề cột để sắp xếp</p></div>${seg('fblvl', [['campaign', 'Campaign'], ['adset', 'Ad set'], ['ad', 'Ad'], ['audience', 'Audience'], ['country', 'Country'], ['account', 'Account']], lvl)}</div><div id="tb-fb"></div></div>
     <div class="card mt"><div class="card-head"><div><h3>Cảnh báo creative mỏi</h3><p class="sub">7 ngày gần nhất so với 7 ngày trước đó, ad có spend ≥ $50. Mỏi khi CPM tăng ≥ 20% và CTR giảm ≥ 15%</p></div></div><div id="tb-fat"></div></div>`;
   const bindSel = (id, key) => { $(id).onchange = e => { F[key] = e.target.value; render(); }; };
-  bindSel('#f-acc', 'fbAcc'); bindSel('#f-ev', 'fbEv'); bindSel('#f-ni', 'fbNi'); bindSel('#f-ct', 'fbCt');
+  bindSel('#f-acc', 'fbAcc'); bindSel('#f-ev', 'fbEv'); bindSel('#f-ni', 'fbNi'); bindSel('#f-au', 'fbAu'); bindSel('#f-ct', 'fbCt');
   $('#f-q').onchange = e => { F.fbQ = e.target.value.trim(); render(); };
   bindSeg(c, 'fblvl', k => { F.fbLvl = k; $('#tb-fb')._st = null; render(); });
   const days = dateList(p.from, p.to), byD = {}; cur.forEach(r => { const o = byD[r.date] || (byD[r.date] = { s: 0, r: 0 }); o.s += r.spend; o.r += r.rev; });
@@ -731,7 +731,7 @@ PAGES.fb = c => {
   const byN = groupBy(cur, r => r.niche, ['spend', 'rev']).sort((a, b) => b.spend - a.spend).slice(0, 10);
   hbars($('#hb-fb'), byN.map(o => ({ name: o.key, value: o.spend, label: usd(o.spend) + ' · ' + x2(div(o.rev, o.spend)) })), { color: 'var(--s1)' });
   const g = groupBy(cur, r => r[lvl], K).map(o => m(Object.assign(o, { share: div(o.spend, t.spend) })));
-  table($('#tb-fb'), g, [{ k: 'key', label: { campaign: 'Campaign', adset: 'Ad set', ad: 'Ad', country: 'Country', account: 'Account' }[lvl], l: 1, cls: 'name', fmt: v => `<span title="${esc(v)}">${esc(v)}</span>` },
+  table($('#tb-fb'), g, [{ k: 'key', label: { campaign: 'Campaign', adset: 'Ad set', ad: 'Ad', audience: 'Audience', country: 'Country', account: 'Account' }[lvl], l: 1, cls: 'name', fmt: v => `<span title="${esc(v)}">${esc(v)}</span>` },
     { k: 'spend', label: 'Spend', fmt: usd }, { k: 'share', label: '% spend', fmt: v => pct(v) }, { k: 'rev', label: 'Doanh thu', fmt: usd }, { k: 'roas', label: 'ROAS', fmt: x2, cls: roasCls },
     { k: 'purchases', label: 'Purch.', fmt: num }, { k: 'cpp', label: 'CPP', fmt: usd2 }, { k: 'impr', label: 'Impr.', fmt: num }, { k: 'cpm', label: 'CPM', fmt: usd2 }, { k: 'ctr', label: 'CTR', fmt: v => pct(v, 2) }, { k: 'atc', label: 'ATC', fmt: num }],
     { sort: 'spend', foot: Object.assign({ key: 'Tổng', share: 1 }, t) });
@@ -812,7 +812,7 @@ PAGES.niche = c => {
   DB.fb.filter(r => inR(r.date, p.from, p.to)).forEach(r => { const o = get(r[dim]); o.fbS += r.spend; o.fbR += r.rev; });
   DB.ggp.filter(r => inR(r.date, p.from, p.to)).forEach(r => { const o = get(r[dim]); o.ggS += r.cost; o.ggR += r.value; });
   const rows = [...m.values()].map(o => ({ ...o, spend: o.fbS + o.ggS, adRev: o.fbR + o.ggR, roas: div(o.fbR + o.ggR, o.fbS + o.ggS), acos: div(o.fbS + o.ggS, o.sales) }));
-  c.innerHTML = head(dim === 'niche' ? 'Hiệu quả theo Niche' : 'Hiệu quả theo Event', `${fmtDate(p.from)} – ${fmtDate(p.to)} · Shopify + Meta + Google (theo sản phẩm)`, (psLast() < p.to ? `<span class="badge warn" style="margin-right:10px">Product Sales mới có đến ${fmtDate(psLast())}</span>` : '') + seg('ndim', [['niche', 'Niche'], ['event', 'Event'], ['audience', 'Audience']], dim)) +
+  c.innerHTML = head(({ niche: 'Hiệu quả theo Niche', event: 'Hiệu quả theo Event', audience: 'Hiệu quả theo Audience' })[dim], `${fmtDate(p.from)} – ${fmtDate(p.to)} · Shopify + Meta + Google (theo sản phẩm)`, (psLast() < p.to ? `<span class="badge warn" style="margin-right:10px">Product Sales mới có đến ${fmtDate(psLast())}</span>` : '') + seg('ndim', [['niche', 'Niche'], ['event', 'Event'], ['audience', 'Audience']], dim)) +
     `<div class="card"><div class="card-head"><div><h3>Doanh số Shopify và chi tiêu quảng cáo</h3><p class="sub">Ads/Doanh số = tổng spend FB + GG chia doanh số Shopify của nhóm đó</p></div></div><div id="tb-n"></div></div>
     <div class="grid g-2e mt"><div class="card"><div class="card-head"><div><h3>Doanh số Shopify</h3></div></div><div id="hb-n1"></div></div><div class="card"><div class="card-head"><div><h3>Chi tiêu Ads</h3></div></div><div id="hb-n2"></div></div></div>`;
   bindSeg(c, 'ndim', k => { STATE.filters.nDim = k; render(); });
