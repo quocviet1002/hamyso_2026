@@ -170,6 +170,12 @@ th[data-sort]::after{content:" ↓";opacity:.7}th[data-sort="asc"]::after{conten
 tbody tr:hover td{background:color-mix(in srgb,var(--hover) 70%,transparent)}
 tfoot td{position:sticky;bottom:0;background:var(--well);font-weight:650}
 td.name{max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+td .pn{display:flex;align-items:center;gap:8px;white-space:normal}
+td .pn .thumb{margin-right:0;flex:none}
+.pn-t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35;word-break:break-word}
+.has-cards td.name{width:36%;max-width:0;min-width:200px;white-space:normal}
+.thumb{display:inline-block}
+.mcards{display:none}
 td .thumb{width:34px;height:34px;border-radius:8px;object-fit:cover;vertical-align:middle;background:var(--well);margin-right:8px}
 td.neg{color:var(--bad-ink)}td.pos{color:var(--good-ink)}
 tr.child td:first-child{padding-left:28px;color:var(--muted)}
@@ -204,6 +210,21 @@ td input.cell.saved{border-color:#2f9e6b}td input.cell.err{border-color:#d0475a}
   .sub-item{white-space:nowrap}.sub-note{display:none}
   .g-2e{grid-template-columns:1fr}
   .hero-head h2{font-size:26px}
+}
+@media (max-width:700px){
+  .has-cards .tbl-wrap{display:none}
+  .has-cards .mcards{display:flex;flex-direction:column;gap:8px}
+  .msort{display:flex;align-items:center;gap:8px;justify-content:flex-end;font-size:12px;color:var(--muted)}
+  .msort select{border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:6px 8px}
+  .mcard{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--recessed-bg);box-shadow:var(--well-shadow);cursor:pointer}
+  .mcard .thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--well);flex:none}
+  .mc-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+  .mc-r{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+  .mc-r .pn-t{font-size:13px;font-weight:550;flex:1;min-width:0}
+  .mc-r b{font-size:13.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .mc-s{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .mc-s span:last-child{white-space:nowrap}
+  .mcard.open .pn-t{-webkit-line-clamp:unset;display:block}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
@@ -310,7 +331,8 @@ function ingest(payload) {
   DB.store = expand(payload.store).map(r => {
     r.spend = r.fb + r.gg + r.tt;
     if (!r.cogs && r.cogsEur) r.cogs = r.cogsEur * (r.fx || 0);
-    r.vf = r.rev * VAR_FEE; r.pg = r.rev * PAY_FEE;
+    // phí lấy đúng cột L, M của sheet nếu có, để lợi nhuận khớp với sheet
+    r.vf = r.vfSheet != null ? r.vfSheet : r.rev * VAR_FEE; r.pg = r.pgSheet != null ? r.pgSheet : r.rev * PAY_FEE;
     r.np = r.rev - r.spend - r.api - r.cogs - r.vf - r.pg;
     return r;
   }).sort((a, b) => a.date < b.date ? -1 : 1);
@@ -338,7 +360,7 @@ async function unpackGz(b64) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   return JSON.parse(await new Response(stream).text());
 }
-async function loadData(force) {
+async function loadData(force, fresh) {
   const c = cfg();
   if (!force) {
     try { const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); if (cached && cached.ok) { ingest(cached); setSync('ok', 'Bản lưu ' + timeAgo(cached.generatedAt)); render(); } } catch (e) {}
@@ -346,10 +368,10 @@ async function loadData(force) {
   if (!c.url) { if (!DB.raw) { setSync('err', 'Chưa cài Web app URL'); render(); } return; }
   setSync('load', 'Đang tải dữ liệu…');
   const t0 = Date.now(), ctl = new AbortController();
-  const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); setSync('load', 'Đang tải dữ liệu… ' + s + 's' + (s > 15 ? ' (lần đầu có thể mất 1 phút)' : '')); }, 1000);
+  const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); setSync('load', (fresh ? 'Đang lấy số mới nhất… ' : 'Đang tải dữ liệu… ') + s + 's' + (s > 15 ? ' (có thể mất 1–2 phút)' : '')); }, 1000);
   const killer = setTimeout(() => ctl.abort(), 180000);
   try {
-    const u = c.url + (c.url.includes('?') ? '&' : '?') + 'action=data' + (c.key ? '&key=' + encodeURIComponent(c.key) : '');
+    const u = c.url + (c.url.includes('?') ? '&' : '?') + 'action=data' + (c.key ? '&key=' + encodeURIComponent(c.key) : '') + (fresh ? '&fresh=1' : '');
     const res = await fetch(u, { redirect: 'follow', signal: ctl.signal });
     const txt = await res.text();
     let j; try { j = JSON.parse(txt); } catch (e) { throw new Error(/<html/i.test(txt) ? 'Web app trả về trang đăng nhập Google: kiểm tra Deploy "Who has access = Anyone"' : 'Dữ liệu trả về không hợp lệ'); }
@@ -357,8 +379,10 @@ async function loadData(force) {
     if (j.gz) j = await unpackGz(j.gz);
     ingest(j);
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(j)); } catch (e) { try { localStorage.removeItem(CACHE_KEY); } catch (_) {} }
-    setSync('ok', 'Cập nhật ' + timeAgo(j.generatedAt));
+    setSync('ok', 'Số liệu lúc ' + clock(j.generatedAt) + ' (' + timeAgo(j.generatedAt) + ')');
     render();
+    // bấm Làm mới mà bản dựng sẵn đã cũ hơn 15 phút: dựng lại ngay (mất ~1 phút), vẫn xem được số cũ trong lúc chờ
+    if (force && !fresh && Date.now() - new Date(j.generatedAt) > 15 * 60000) { clearInterval(tick); clearTimeout(killer); return loadData(true, true); }
   } catch (e) {
     console.error(e);
     if (e && e.name === 'AbortError') e = new Error('quá 3 phút không phản hồi');
@@ -366,6 +390,7 @@ async function loadData(force) {
     if (!DB.raw) render();
   } finally { clearInterval(tick); clearTimeout(killer); }
 }
+function clock(isoStr) { try { return new Date(isoStr).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
 function timeAgo(isoStr) {
   if (!isoStr) return '';
   const m = Math.round((Date.now() - new Date(isoStr)) / 60000);
@@ -525,15 +550,25 @@ function ringSvg(p) {
 }
 
 /* ═════════ TABLE ═════════ */
+/** Rút gọn tên sản phẩm: bỏ cụm lặp ở đầu như "Personalisierte". Tên gốc vẫn giữ trong title. */
+const shortName = t => String(t || '').replace(/^\s*(personalisiert(e|es|er|en)?|personalisierbar(e|es|er)?|benutzerdefiniert(e|es|er)?|individuell(e|es|er)?)\s+/i, '').replace(/^./, ch => ch.toUpperCase());
+const thumbHtml = img => img ? `<img class="thumb" loading="lazy" src="${esc(img)}" alt="" onerror="this.style.visibility='hidden'">` : '<span class="thumb"></span>';
+/** Ô tên sản phẩm: ảnh + tên rút gọn tối đa 2 dòng, rê chuột xem tên đầy đủ. */
+const prodCell = (name, img) => `<div class="pn">${thumbHtml(img)}<span class="pn-t" title="${esc(name)}">${esc(shortName(name))}</span></div>`;
 /** cols: [{k,label,fmt,cls,l(eft),html(r)}]; opts: {sort, dir, limit, foot, id, rowAttr} */
 function table(el, rows, cols, opts = {}) {
   const st = el._st || (el._st = { sort: opts.sort, dir: opts.dir || 'desc', limit: opts.limit || 50 });
   const sorted = st.sort ? [...rows].sort((a, b) => { const x = a[st.sort], y = b[st.sort]; const r = typeof x === 'string' ? String(x).localeCompare(y) : (x || 0) - (y || 0); return st.dir === 'asc' ? r : -r; }) : rows;
   const shown = sorted.slice(0, st.limit);
   const cell = (c, r) => { const v = r[c.k]; const h = c.html ? c.html(r) : c.fmt ? c.fmt(v, r) : esc(v); const cls = [c.l ? 'l' : '', c.cls ? (typeof c.cls === 'function' ? c.cls(v, r) : c.cls) : ''].join(' '); return `<td class="${cls}">${h}</td>`; };
-  el.innerHTML = `<div class="tbl-wrap"><table><thead><tr>${cols.map(c => `<th class="${c.l ? 'l' : ''}" data-k="${c.k}" ${st.sort === c.k ? `data-sort="${st.dir}"` : ''}>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${shown.map(r => `<tr ${opts.rowAttr ? opts.rowAttr(r) : ''}>${cols.map(c => cell(c, r)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="l"><div class="empty">Không có dữ liệu</div></td></tr>`}</tbody>${opts.foot ? `<tfoot><tr>${cols.map(c => cell(c, opts.foot)).join('')}</tr></tfoot>` : ''}</table></div>` +
+  const cards = opts.card ? `<div class="mcards">${sortSel()}${shown.map(r => `<div class="mcard" tabindex="0">${opts.card(r)}</div>`).join('') || '<div class="empty">Không có dữ liệu</div>'}</div>` : '';
+  function sortSel() { const opt = cols.filter(c => c.k !== 'key' && !c.l); return `<div class="msort"><label>Sắp xếp</label><select data-msort>${opt.map(c => `<option value="${c.k}" ${st.sort === c.k ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>`; }
+  el.classList.toggle('has-cards', !!opts.card);
+  el.innerHTML = cards + `<div class="tbl-wrap"><table><thead><tr>${cols.map(c => `<th class="${c.l ? 'l' : ''}" data-k="${c.k}" ${st.sort === c.k ? `data-sort="${st.dir}"` : ''}>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${shown.map(r => `<tr ${opts.rowAttr ? opts.rowAttr(r) : ''}>${cols.map(c => cell(c, r)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="l"><div class="empty">Không có dữ liệu</div></td></tr>`}</tbody>${opts.foot ? `<tfoot><tr>${cols.map(c => cell(c, opts.foot)).join('')}</tr></tfoot>` : ''}</table></div>` +
     (sorted.length > st.limit ? `<div class="more"><button class="btn" type="button" data-more>Xem thêm (${sorted.length - st.limit} dòng)</button></div>` : '');
   el.querySelectorAll('th').forEach(th => th.onclick = () => { const k = th.dataset.k; if (st.sort === k) st.dir = st.dir === 'desc' ? 'asc' : 'desc'; else { st.sort = k; st.dir = 'desc'; } table(el, rows, cols, opts); });
+  const ms = el.querySelector('[data-msort]'); if (ms) ms.onchange = () => { st.sort = ms.value; st.dir = 'desc'; table(el, rows, cols, opts); };
+  el.querySelectorAll('.mcard').forEach(cd => cd.onclick = () => cd.classList.toggle('open'));
   const m = el.querySelector('[data-more]'); if (m) m.onclick = () => { st.limit += 100; table(el, rows, cols, opts); };
   if (opts.after) opts.after(el);
 }
@@ -770,7 +805,8 @@ PAGES.gg = c => {
   table($('#tb-camp'), groupBy(cur, r => r.campaign, K).map(o => { m(o); o.type = (cur.find(r => r.campaign === o.key) || {}).type; return o; }), [{ k: 'key', label: 'Campaign', l: 1, cls: 'name' }, { k: 'type', label: 'Loại', l: 1 }, ...cols], { sort: 'cost', foot: Object.assign({ key: 'Tổng', type: '' }, t) });
   let pr = groupBy(DB.ggp.filter(r => inR(r.date, p.from, p.to) && fa(r) && (!F.ggQ || r.title.toLowerCase().includes(F.ggQ.toLowerCase()))), r => r.title, ['cost', 'value', 'conv', 'clicks', 'impr']).map(o => { m(o); o.img = DB.img(o.key); return o; });
   if (pmode === 'star') pr = pr.filter(o => o.roas >= 3 && o.cost >= 20); if (pmode === 'waste') pr = pr.filter(o => o.cost >= 20 && o.roas < 1);
-  table($('#tb-prod'), pr, [{ k: 'key', label: 'Sản phẩm', l: 1, cls: 'name', html: o => `${o.img ? `<img class="thumb" loading="lazy" src="${esc(o.img)}" alt="" onerror="this.style.visibility='hidden'">` : '<span class="thumb" style="display:inline-block"></span>'}<span title="${esc(o.key)}">${esc(o.key)}</span>` }, ...cols], { sort: 'cost' });
+  table($('#tb-prod'), pr, [{ k: 'key', label: 'Sản phẩm', l: 1, cls: 'name', html: o => prodCell(o.key, o.img) }, ...cols], { sort: 'cost',
+    card: o => `${thumbHtml(o.img)}<div class="mc-b"><div class="mc-r"><span class="pn-t" title="${esc(o.key)}">${esc(shortName(o.key))}</span><b>${usd(o.cost)}</b></div><div class="mc-r mc-s"><span>ROAS ${x2(o.roas)} · ${num(o.conv)} conv</span><span>Rev ${usd(o.value)}</span></div></div>` });
 };
 
 /* ───────── TIKTOK ───────── */
@@ -801,7 +837,8 @@ PAGES.sales = c => {
     <div class="card mt"><div class="card-head"><div><h3>Tất cả sản phẩm</h3></div></div><div id="tb-ps"></div></div>`;
   $('#p-q').onchange = e => { F.psQ = e.target.value.trim(); render(); };
   hbars($('#hb-ps'), [...g].sort((a, b) => b.sales - a.sales).slice(0, 12).map(o => ({ name: o.key, value: o.sales, label: usd(o.sales) + ' · ' + num(o.qty) + ' sp' })));
-  table($('#tb-ps'), g, [{ k: 'key', label: 'Sản phẩm', l: 1, cls: 'name', html: o => `${o.img ? `<img class="thumb" loading="lazy" src="${esc(o.img)}" alt="" onerror="this.style.visibility='hidden'">` : '<span class="thumb" style="display:inline-block"></span>'}<span title="${esc(o.key)}">${esc(o.key)}</span>` }, { k: 'niche', label: 'Niche', l: 1 }, { k: 'event', label: 'Event', l: 1 }, { k: 'qty', label: 'SL', fmt: num }, { k: 'sales', label: 'Doanh số', fmt: usd }, { k: 'share', label: '% tổng', fmt: v => pct(v) }], { sort: 'sales' });
+  table($('#tb-ps'), g, [{ k: 'key', label: 'Sản phẩm', l: 1, cls: 'name', html: o => prodCell(o.key, o.img) }, { k: 'niche', label: 'Niche', l: 1 }, { k: 'event', label: 'Event', l: 1 }, { k: 'qty', label: 'SL', fmt: num }, { k: 'sales', label: 'Doanh số', fmt: usd }, { k: 'share', label: '% tổng', fmt: v => pct(v) }], { sort: 'sales',
+    card: o => `${thumbHtml(o.img)}<div class="mc-b"><div class="mc-r"><span class="pn-t" title="${esc(o.key)}">${esc(shortName(o.key))}</span><b>${usd(o.sales)}</b></div><div class="mc-r mc-s"><span>${esc(o.niche || '—')} · ${esc(o.event || '')}</span><span>${num(o.qty)} SL · ${pct(o.share)}</span></div></div>` });
 };
 
 const psLast = () => DB.ps.reduce((a, r) => r.date > a ? r.date : a, '');
