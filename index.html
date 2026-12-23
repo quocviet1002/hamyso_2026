@@ -354,7 +354,8 @@ function ingest(payload) {
     r.spend = r.fb + r.gg + r.tt;
     if (!r.cogs && r.cogsEur) r.cogs = r.cogsEur * (r.fx || 0);
     // phí lấy đúng cột L, M của sheet nếu có, để lợi nhuận khớp với sheet
-    r.vf = r.vfSheet != null ? r.vfSheet : r.rev * VAR_FEE; r.pg = r.pgSheet != null ? r.pgSheet : r.rev * PAY_FEE;
+    // Khi tỉ giá (GOOGLEFINANCE, cột C) chưa tính xong, cột L/M của sheet bị 0 dù có doanh thu → tự tính 2% / 5% như công thức sheet
+    r.vf = r.vfSheet > 0 ? r.vfSheet : r.rev * VAR_FEE; r.pg = r.pgSheet > 0 ? r.pgSheet : r.rev * PAY_FEE;
     r.np = r.rev - r.spend - r.api - r.cogs - r.vf - r.pg;
     return r;
   }).sort((a, b) => a.date < b.date ? -1 : 1);
